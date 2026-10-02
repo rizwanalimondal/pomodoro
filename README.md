@@ -1,6 +1,6 @@
 # Pomodoro
 
-A focus timer for Windows that lives in your taskbar. It has tasks, stats, ambient sounds, a gentle focus guard and themes. Everything stays on your PC.
+A focus timer for Windows that lives in your taskbar. It has tasks, stats, automatic time tracking, ambient sounds, a gentle focus guard and themes. Everything stays on your PC.
 
 <p align="center">
   <img src="docs/timer-dark.png" width="300" alt="Timer, dark theme">
@@ -16,6 +16,10 @@ A focus timer for Windows that lives in your taskbar. It has tasks, stats, ambie
   - today, your streak, and this week compared with last
   - 7 and 30-day charts with a goal line, and a six-month heatmap
   - which hours you focus, top tasks, and CSV export
+- **Day (automatic time tracking):** see where your time actually went: which apps, sites and windows, on a timeline next to your focus sessions.
+  - Mark any app or site as productive, neutral or distracting with a right-click.
+  - Step away and it stops counting: time with no input is skipped, while videos still count.
+  - Private/incognito windows and apps you exclude never have their titles stored, and history is kept for 90 days by default.
 - **Ambient sounds:** rain, ocean, wind, fireplace, café, brown or pink noise, and a ticking clock. They're synthesized in code, so no audio files ship with the app, and they mix live with the alert tones at separate volumes.
 - **Focus guard:** name distracting apps or sites. If one stays in front during focus, you get a nudge to go back, allow it for this session, or pause. Nothing is ever blocked.
 - **Themes:** Match Windows, Dark, Light, Midnight (OLED black), Nord and Paper, plus six accent colors. Switching is instant.
@@ -26,8 +30,9 @@ A focus timer for Windows that lives in your taskbar. It has tasks, stats, ambie
 </p>
 
 <p align="center">
-  <img src="docs/tasks.png" width="300" alt="Tasks">
-  <img src="docs/stats.png" width="260" alt="Stats">
+  <img src="docs/tasks.png" width="260" alt="Tasks">
+  <img src="docs/day.png" width="260" alt="Day: automatic time tracking">
+  <img src="docs/stats.png" width="240" alt="Stats">
 </p>
 
 <p align="center">
@@ -61,13 +66,14 @@ You can also turn on **Settings → Start with Windows**.
 | Anywhere | `Ctrl+Alt+O` | Show / hide window |
 | In the app | `Space` / `R` / `S` | Start-pause / restart / skip |
 | In the app | `Esc` | Shrink to the taskbar pill |
-| In the app | `Ctrl+1`–`4`, `Ctrl+N` | Switch page, new task |
+| In the app | `Ctrl+1`–`4`, `Ctrl+,` | Timer / Tasks / Day / Stats, Settings |
+| In the app | `Ctrl+N` | New task |
 
 You can change the global hotkeys in Settings.
 
 ## Your data
 
-Settings, history (SQLite) and cached sounds live in `%APPDATA%\Pomodoro`. Nothing is sent anywhere. Any errors are written to `error.log` in the same folder.
+Settings, history and time tracking (SQLite) and cached sounds live in `%APPDATA%\Pomodoro`. Nothing is sent anywhere. Any errors are written to `error.log` in the same folder.
 
 ## Project layout
 
@@ -77,6 +83,8 @@ pomo/
   app.py         main window, tray, hotkeys, single instance, controller
   core.py        settings and the timer engine
   pages.py       Timer, Tasks, Stats and Settings pages
+  daypage.py     the Day tab: timeline, breakdown, last 7 days
+  tracker.py     automatic time tracking (foreground window sampling)
   pill.py        taskbar pill and its hover card
   guard.py       focus guard and nudge
   audio.py       tone and ambient synthesis, live winmm mixer

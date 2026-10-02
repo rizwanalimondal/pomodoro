@@ -25,6 +25,9 @@ DEFAULTS = {
     "guard": True, "guard_grace": 10,
     "guard_apps": ["Discord", "Steam"],
     "guard_sites": ["YouTube", "Reddit", "Instagram", "Facebook", "Netflix", "TikTok", "Twitch"],
+    # time tracking
+    "track": True, "track_idle": 3, "track_days": 90, "track_categories": {},
+    "track_exclude": ["KeePass", "KeePassXC", "1Password", "Bitwarden"],
     # remembered
     "win_geo": None, "pill_off": None, "page": 0, "active_task": None, "state": None,
 }

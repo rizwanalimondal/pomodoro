@@ -421,7 +421,11 @@ class NavBar(QWidget):
 
     def set_index(self, i, animate=True):
         self.index = i
-        if animate:
+        if i < 0:
+            self._anim.stop()
+            self.pos_ = -1.0
+            self.update()
+        elif animate and self.pos_ >= 0:
             self._anim.go(self.pos_, float(i))
         else:
             self.pos_ = float(i)
@@ -441,8 +445,9 @@ class NavBar(QWidget):
         p.drawRoundedRect(r.adjusted(.5, .5, -.5, -.5), 10, 10)
         seg = r.width() / len(self.items)
         p.setPen(Qt.NoPen)
-        p.setBrush(P.c("surface2"))
-        p.drawRoundedRect(QRectF(self.pos_ * seg + 3, 3, seg - 6, r.height() - 6), 8, 8)
+        if self.index >= 0 or self.pos_ >= 0:  # -1 = nothing selected (a page outside the bar is open)
+            p.setBrush(P.c("surface2"))
+            p.drawRoundedRect(QRectF(self.pos_ * seg + 3, 3, seg - 6, r.height() - 6), 8, 8)
         for i, (glyph, label) in enumerate(self.items):
             sel = abs(self.pos_ - i) < .5
             fm = QFontMetrics(font(9.5, 600 if sel else 400))

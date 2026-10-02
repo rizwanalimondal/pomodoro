@@ -112,6 +112,15 @@ def phase_color(phase, dark=None):
     return QColor(c if dark else deepen(c))
 
 
+CATEGORY_COLORS = {"productive": "#4cd388", "neutral": "#8e8e99", "distracting": "#ff8f5a"}
+
+
+def cat_color(cat):
+    """Time-tracking category colors: fixed meanings, independent of the accent."""
+    c = CATEGORY_COLORS.get(cat, CATEGORY_COLORS["neutral"])
+    return QColor(c if P.dark else deepen(c))
+
+
 def accent_swatch(name):
     c = ACCENTS[name][0]
     return QColor(c if P.dark else deepen(c))
@@ -134,6 +143,7 @@ class G:
     EXPORT, KEYBOARD, MUSIC, TARGET = "", "", "", ""
     BELL, FOLDER, POWER, CIRCLE = "", "", "", ""
     OPEN = ""
+    DAY = ""
 
 
 def font(size, weight=400, display=False):

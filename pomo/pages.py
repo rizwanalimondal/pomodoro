@@ -777,6 +777,27 @@ class SettingsPage(QWidget):
         c.layout().addWidget(label("Sites  (matched against the browser's tab title)", "muted"))
         c.layout().addWidget(self._lines("guard_sites"))
 
+        c = self._section("Time tracking")
+        c.layout().addWidget(label("Records which app, site and window is in front, so the Day tab can show where your "
+                                   "time went. Private/incognito windows are never recorded by title. Everything stays "
+                                   "on this PC.", "faint", wrap=True))
+        self._row(c, "Track my time", None, self._toggle("track"))
+        self._row(c, "Count me away after", "No mouse or keyboard input for this long (videos still count)",
+                  self._stepper("track_idle", 1, 30, " min"))
+        keep = {30: "30 days", 90: "90 days", 365: "1 year", 0: "Forever"}
+        d = Dropdown(list(keep.values()), keep.get(self.ctl.s["track_days"], "90 days"), 130)
+        d.changed.connect(lambda v: self.ctl.set_setting("track_days", {n: k for k, n in keep.items()}[v]))
+        self._row(c, "Keep history for", None, d)
+        c.layout().addWidget(label("Never record window titles for  (one app per line)", "muted"))
+        c.layout().addWidget(self._lines("track_exclude"))
+        row = QHBoxLayout()
+        wipe = QPushButton("Delete tracking history…")
+        wipe.setObjectName("danger")
+        wipe.clicked.connect(self._delete_tracking)
+        row.addWidget(wipe)
+        row.addStretch()
+        c.layout().addLayout(row)
+
         c = self._section("Data")
         row = QHBoxLayout()
         b = QPushButton("Open data folder")
@@ -897,6 +918,14 @@ class SettingsPage(QWidget):
 
     THEME_NOTES = {"Dark": "Easy on the eyes", "Light": "Bright and clean", "Midnight": "Pure black, made for OLED screens",
                    "Nord": "Cool arctic blues", "Paper": "Warm, low-glare light"}
+
+    def _delete_tracking(self):
+        box = QMessageBox(QMessageBox.Warning, "Delete tracking history",
+                          "Delete everything the time tracker has recorded? Pomodoro sessions and tasks are kept. "
+                          "This can't be undone.", QMessageBox.Cancel | QMessageBox.Yes, self)
+        box.button(QMessageBox.Yes).setText("Delete")
+        if box.exec() == QMessageBox.Yes:
+            self.ctl.delete_tracking()
 
     def sync(self):
         s = self.ctl.s

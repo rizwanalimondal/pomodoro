@@ -27,6 +27,17 @@ CREATE TABLE IF NOT EXISTS tasks (
     sort REAL NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS sessions_start ON sessions(start);
+CREATE TABLE IF NOT EXISTS activity (
+    id INTEGER PRIMARY KEY,
+    start REAL NOT NULL,
+    end REAL NOT NULL,
+    exe TEXT NOT NULL,            -- e.g. code.exe
+    app TEXT NOT NULL,            -- e.g. Visual Studio Code
+    site TEXT,                    -- for browsers: YouTube, GitHub, ...
+    title TEXT                    -- window title (NULL when not recorded)
+);
+CREATE INDEX IF NOT EXISTS activity_start ON activity(start);
+CREATE INDEX IF NOT EXISTS activity_end ON activity(end);
 """
 
 
@@ -55,6 +66,43 @@ class Store:
     def reset_stats(self):
         self.db.execute("DELETE FROM sessions")
         self.db.commit()
+
+    # -- activity (time tracking) ---------------------------------------
+    def add_activity(self, start, end, exe, app, site, title):
+        cur = self.db.execute("INSERT INTO activity (start, end, exe, app, site, title) VALUES (?, ?, ?, ?, ?, ?)",
+                              (start, end, exe, app, site, title))
+        self.db.commit()
+        return cur.lastrowid
+
+    def extend_activity(self, row_id, end, title):
+        self.db.execute("UPDATE activity SET end = ?, title = ? WHERE id = ?", (end, title, row_id))
+        self.db.commit()
+
+    def activity_between(self, t0, t1):
+        """Spans overlapping [t0, t1), clipped to it."""
+        rows = self.db.execute("SELECT * FROM activity WHERE end > ? AND start < ? ORDER BY start", (t0, t1))
+        out = []
+        for r in rows:
+            d = dict(r)
+            d["start"], d["end"] = max(d["start"], t0), min(d["end"], t1)
+            if d["end"] > d["start"]:
+                out.append(d)
+        return out
+
+    def sessions_between(self, t0, t1):
+        return [dict(r) for r in self.db.execute(
+            "SELECT s.*, t.title AS task FROM sessions s LEFT JOIN tasks t ON t.id = s.task_id"
+            " WHERE s.end > ? AND s.start < ? ORDER BY s.start", (t0, t1))]
+
+    def prune_activity(self, days):
+        if days:
+            self.db.execute("DELETE FROM activity WHERE end < ?", (time.time() - days * 86400,))
+            self.db.commit()
+
+    def delete_activity(self):
+        self.db.execute("DELETE FROM activity")
+        self.db.commit()
+        self.db.execute("VACUUM")
 
     # -- tasks ----------------------------------------------------------
     def tasks(self, done=None):

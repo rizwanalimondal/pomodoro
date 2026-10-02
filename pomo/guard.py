@@ -55,7 +55,7 @@ class FocusGuard(QObject):
         if not info or info[3] == os.getpid():
             self.match = None
             return
-        hwnd, exe, title, _pid = info
+        hwnd, exe, title = info[:3]
         what = classify(exe, title, s["guard_apps"], s["guard_sites"])
         if not what or what in self.allowed:
             self.match = None

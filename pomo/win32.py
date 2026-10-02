@@ -130,7 +130,7 @@ def apps_dark():
 
 
 def foreground():
-    """(hwnd, exe name in lower case, window title, pid) of the window the user is looking at."""
+    """(hwnd, exe name in lower case, window title, pid, exe path) of the window the user is looking at."""
     hwnd = user32.GetForegroundWindow()
     if not hwnd:
         return None
@@ -138,16 +138,68 @@ def foreground():
     user32.GetWindowTextW(hwnd, title, 512)
     pid = wt.DWORD()
     user32.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
-    exe = ""
+    path = ""
     handle = kernel32.OpenProcess(0x1000, False, pid.value)  # PROCESS_QUERY_LIMITED_INFORMATION
     if handle:
         try:
             buf, size = ctypes.create_unicode_buffer(520), wt.DWORD(520)
             if kernel32.QueryFullProcessImageNameW(handle, 0, buf, ctypes.byref(size)):
-                exe = os.path.basename(buf.value).lower()
+                path = buf.value
         finally:
             kernel32.CloseHandle(handle)
-    return hwnd, exe, title.value, pid.value
+    return hwnd, os.path.basename(path).lower(), title.value, pid.value, path
+
+
+class _LASTINPUTINFO(ctypes.Structure):
+    _fields_ = [("cbSize", wt.UINT), ("dwTime", wt.DWORD)]
+
+
+_sig(user32.GetLastInputInfo, [ctypes.POINTER(_LASTINPUTINFO)], wt.BOOL)
+_sig(kernel32.GetTickCount, [], wt.DWORD)
+
+
+def idle_seconds():
+    """Seconds since the last keyboard or mouse input anywhere on the PC."""
+    info = _LASTINPUTINFO(ctypes.sizeof(_LASTINPUTINFO), 0)
+    if not user32.GetLastInputInfo(ctypes.byref(info)):
+        return 0.0
+    return ((kernel32.GetTickCount() - info.dwTime) & 0xFFFFFFFF) / 1000
+
+
+_version = ctypes.WinDLL("version")
+_sig(_version.GetFileVersionInfoSizeW, [wt.LPCWSTR, ctypes.POINTER(wt.DWORD)], wt.DWORD)
+_sig(_version.GetFileVersionInfoW, [wt.LPCWSTR, wt.DWORD, wt.DWORD, ctypes.c_void_p], wt.BOOL)
+_sig(_version.VerQueryValueW, [ctypes.c_void_p, wt.LPCWSTR, ctypes.POINTER(ctypes.c_void_p),
+                               ctypes.POINTER(wt.UINT)], wt.BOOL)
+_descriptions = {}
+
+
+def app_name(path):
+    """A program's friendly name ('Visual Studio Code' for code.exe), falling back to the file name."""
+    if path in _descriptions:
+        return _descriptions[path]
+    name = os.path.splitext(os.path.basename(path))[0] or "Unknown"
+    try:
+        size = _version.GetFileVersionInfoSizeW(path, None)
+        if size:
+            data = ctypes.create_string_buffer(size)
+            if _version.GetFileVersionInfoW(path, 0, size, data):
+                ptr, n = ctypes.c_void_p(), wt.UINT()
+                langs = []
+                if _version.VerQueryValueW(data, r"\VarFileInfo\Translation", ctypes.byref(ptr), ctypes.byref(n)):
+                    pairs = (wt.WORD * (n.value // 2)).from_address(ptr.value)
+                    langs = [f"{pairs[i]:04x}{pairs[i + 1]:04x}" for i in range(0, len(pairs) - 1, 2)]
+                for lang in langs + ["040904b0", "040904e4"]:
+                    if _version.VerQueryValueW(data, rf"\StringFileInfo\{lang}\FileDescription",
+                                               ctypes.byref(ptr), ctypes.byref(n)) and n.value > 1:
+                        desc = ctypes.wstring_at(ptr.value, n.value - 1).strip()
+                        if desc:
+                            name = desc
+                            break
+    except Exception:
+        pass
+    _descriptions[path] = name
+    return name
 
 
 def minimize(hwnd):

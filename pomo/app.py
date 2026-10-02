@@ -3,6 +3,7 @@ import datetime as dt
 import getpass
 import os
 import sys
+import time
 import traceback
 from ctypes import wintypes as wt
 
@@ -16,9 +17,11 @@ from . import theme, win32
 from .audio import Sounds
 from .core import APPDIR, Settings, Timer
 from .guard import FocusGuard, Nudge
+from .daypage import DayPage
 from .pages import SettingsPage, StatsPage, TasksPage, TimerPage, clock_text
 from .pill import Pill
 from .store import Store
+from .tracker import Tracker
 from .theme import G, P, app_icon, phase_color, phase_name, pie_icon
 from .widgets import IconButton, NavBar
 
@@ -41,35 +44,43 @@ class MainWindow(QWidget):
         v.setSpacing(12)
         top = QHBoxLayout()
         top.setSpacing(6)
-        self.nav = NavBar([(G.TIMER, "Timer"), (G.TASKS, "Tasks"), (G.STATS, "Stats"), (G.SETTINGS, "Settings")])
+        self.nav = NavBar([(G.TIMER, "Timer"), (G.TASKS, "Tasks"), (G.DAY, "Day"), (G.STATS, "Stats")])
         self.nav.changed.connect(self.show_page)
+        self.gear = IconButton(G.SETTINGS, 40, 15, "Settings", shape="rounded")
+        self.gear.clicked.connect(lambda: self.go(4))
         self.pin = IconButton(G.PIN, 40, 15, "Keep on top", shape="rounded")
         self.pin.clicked.connect(lambda: ctl.set_setting("on_top", not ctl.s["on_top"]))
         top.addWidget(self.nav, 1)
+        top.addWidget(self.gear)
         top.addWidget(self.pin)
         v.addLayout(top)
         self.stack = QStackedWidget()
-        self.pages = [TimerPage(ctl), TasksPage(ctl), StatsPage(ctl), SettingsPage(ctl)]
+        self.timer_page, self.tasks_page, self.day_page = TimerPage(ctl), TasksPage(ctl), DayPage(ctl)
+        self.stats_page, self.settings_page = StatsPage(ctl), SettingsPage(ctl)
+        self.pages = [self.timer_page, self.tasks_page, self.day_page, self.stats_page, self.settings_page]
         for p in self.pages:
             self.stack.addWidget(p)
         v.addWidget(self.stack, 1)
         for keys, fn in (("Space", ctl.timer.toggle), ("R", ctl.timer.reset), ("S", ctl.timer.skip),
                          ("Escape", ctl.minimize), ("Ctrl+1", lambda: self.go(0)), ("Ctrl+2", lambda: self.go(1)),
-                         ("Ctrl+3", lambda: self.go(2)), ("Ctrl+4", lambda: self.go(3)), ("Ctrl+N", self._new_task)):
+                         ("Ctrl+3", lambda: self.go(2)), ("Ctrl+4", lambda: self.go(3)), ("Ctrl+5", lambda: self.go(4)),
+                         ("Ctrl+,", lambda: self.go(4)), ("Ctrl+N", self._new_task)):
             QShortcut(QKeySequence(keys), self, fn)
 
     def go(self, i):
-        self.nav.set_index(i)
+        self.nav.set_index(i if i < 4 else -1)
         self.show_page(i)
 
     def _new_task(self):
         self.go(1)
-        self.pages[1].input.setFocus()
+        self.tasks_page.input.setFocus()
 
     def show_page(self, i):
         if i == self.stack.currentIndex():
             return
         self.stack.setCurrentIndex(i)
+        self.gear.tint = "text" if i == 4 else None
+        self.gear.update()
         page = self.pages[i]
         if hasattr(page, "refresh"):
             page.refresh()
@@ -155,6 +166,8 @@ class Controller(QObject):
         self.win = None
         self.apply_theme()  # before any widget exists, so everything is built in the right colors
         self.store = Store(os.path.join(APPDIR, "pomodoro.db"))
+        self.store.prune_activity(self.s["track_days"])
+        self.tracker = Tracker(self)
         self.sounds = Sounds(os.path.join(APPDIR, "sounds"))
         self.sounds.on_ready = self.ambient_ready.emit
         self.timer = Timer(self.s, self.store)
@@ -189,7 +202,7 @@ class Controller(QObject):
         self.theme_watch.start()
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda _: self._check_system_theme())
         self.sounds.prefetch([self.s["tone_focus_end"], self.s["tone_break_end"], self.s["ambient"]])
-        self.win.go(self.s["page"] if self.s["page"] in range(4) else 0)
+        self.win.go(self.s["page"] if self.s["page"] in range(5) else 0)
         if start_hidden:
             self.minimize(initial=True)
         else:
@@ -210,8 +223,8 @@ class Controller(QObject):
 
     def on_data(self):
         self._task = None
-        for page in self.win.pages[:3]:
-            if page is self.win.pages[0] or page.isVisible():
+        for page in self.win.pages[:4]:
+            if page is self.win.timer_page or page.isVisible():
                 page.refresh()
         self.pill.refresh()
         self.tray.refresh()
@@ -222,7 +235,7 @@ class Controller(QObject):
 
     # -- timer events ---------------------------------------------------
     def on_changed(self):
-        self.win.pages[0].refresh()
+        self.win.timer_page.refresh()
         self.pill.refresh()
         self.tray.refresh()
         if self._previewing:  # starting/pausing the timer takes over from a sound preview
@@ -233,7 +246,7 @@ class Controller(QObject):
         self.save_state()
 
     def on_tick(self):
-        self.win.pages[0].tick()
+        self.win.timer_page.tick()
         self.pill.refresh()
         sec = int(self.timer.remaining)
         if sec != self._last_sec:
@@ -294,7 +307,7 @@ class Controller(QObject):
     def _ambient_ready(self, _name):
         if self._previewing:
             self.preview_timer.start(5000)
-        self.win.pages[0].refresh()
+        self.win.timer_page.refresh()
 
     def _end_preview(self):
         self._previewing = False
@@ -310,9 +323,9 @@ class Controller(QObject):
         if self.win is None:
             return
         self.win.style_titlebar()
-        for page in self.win.pages[:3]:
+        for page in self.win.pages[:4]:
             page.refresh()
-        self.win.pages[3].sync()
+        self.win.settings_page.sync()
         self.apply_on_top()
         self.tray.key = None
         self.tray.refresh()
@@ -338,8 +351,8 @@ class Controller(QObject):
             self.update_ambient()
             if key != "ambient_in_breaks":
                 self.preview_ambient()
-            self.win.pages[0].refresh()
-            self.win.pages[3].sync()
+            self.win.timer_page.refresh()
+            self.win.settings_page.sync()
         elif key == "on_top":
             self.apply_on_top()
         elif key == "tray":
@@ -350,6 +363,27 @@ class Controller(QObject):
             self.apply_autostart()
         elif key in ("hotkeys", *HOTKEYS.values()):
             self.register_hotkeys()
+        elif key == "track":
+            if not value:
+                self.tracker.close(time.time())
+            self.win.day_page.refresh()
+        elif key == "track_days":
+            self.store.prune_activity(value)
+
+    def set_category(self, rule, cat):
+        """Mark an app ('app:code.exe') or site ('site:YouTube') productive / neutral / distracting (None = default)."""
+        cats = dict(self.s["track_categories"])
+        if cat is None:
+            cats.pop(rule, None)
+        else:
+            cats[rule] = cat
+        self.set_setting("track_categories", cats)
+        self.win.day_page.refresh()
+
+    def delete_tracking(self):
+        self.tracker.close(time.time())
+        self.store.delete_activity()
+        self.win.day_page.refresh()
 
     def apply_on_top(self):
         on = self.s["on_top"]
@@ -373,7 +407,7 @@ class Controller(QObject):
         self.hotkey_errors = []
         if self.s["hotkeys"]:
             self.hotkey_errors = [k for i, k in HOTKEYS.items() if not win32.register_hotkey(hwnd, i, self.s[k])]
-        self.win.pages[3].show_hotkey_status()
+        self.win.settings_page.show_hotkey_status()
 
     # -- windows --------------------------------------------------------
     def _place_window(self):
@@ -441,6 +475,7 @@ class Controller(QObject):
 
     def quit(self):
         self.quitting = True
+        self.tracker.close(time.time())
         self.save_state()
         hwnd = int(self.win.winId())
         for i in HOTKEYS:
