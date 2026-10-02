@@ -7,6 +7,11 @@ A focus timer for Windows that lives in your taskbar. It has tasks, stats, autom
   <img src="docs/timer-light.png" width="300" alt="Timer, light theme">
 </p>
 
+## Two modes
+
+- **Simple:** just the timer. A ring, start / restart / skip, and the taskbar pill. No setup, nothing tracked.
+- **Advanced:** everything below. Switch anytime in Settings → Appearance; your settings are kept either way.
+
 ## Features
 
 - **Timer:** focus, short break and long break, with a long break after every N sessions. It has an animated progress ring, a daily goal, auto-start options and +5 minutes. If you close the app mid-session, it picks up where you left off.

@@ -135,7 +135,7 @@ class Tracker(QObject):
         if now - self.last_tick > 15:  # the PC slept or the app was frozen: don't count the gap
             self.close(self.last_tick)
         self.last_tick = now
-        if not self.ctl.s["track"]:
+        if not self.ctl.s["track"] or self.ctl.s["mode"] != "advanced":
             self.close(now)
             return
         sample, idle = self._sample()

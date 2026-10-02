@@ -48,7 +48,7 @@ class FocusGuard(QObject):
         if (t.phase, t.started) != self.session:  # a new focus session forgets earlier "allow"s
             self.session = (t.phase, t.started)
             self.allowed.clear()
-        if not (s["guard"] and t.running and t.phase == "focus"):
+        if not (s["guard"] and s["mode"] == "advanced" and t.running and t.phase == "focus"):
             self.match = None
             return
         info = win32.foreground()

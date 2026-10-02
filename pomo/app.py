@@ -46,11 +46,17 @@ class MainWindow(QWidget):
         top.setSpacing(6)
         self.nav = NavBar([(G.TIMER, "Timer"), (G.TASKS, "Tasks"), (G.DAY, "Day"), (G.STATS, "Stats")])
         self.nav.changed.connect(self.show_page)
-        self.gear = IconButton(G.SETTINGS, 40, 15, "Settings", shape="rounded")
-        self.gear.clicked.connect(lambda: self.go(4))
+        self.back = IconButton(G.LEFT, 40, 15, "Back to the timer", shape="rounded")
+        self.back.clicked.connect(lambda: self.go(self.last_page))
+        self.back.hide()
+        self.gear = IconButton(G.SETTINGS, 40, 15, "Settings  (Ctrl+,)", shape="rounded")
+        self.gear.clicked.connect(lambda: self.go(self.last_page if self.stack.currentIndex() == 4 else 4))
         self.pin = IconButton(G.PIN, 40, 15, "Keep on top", shape="rounded")
         self.pin.clicked.connect(lambda: ctl.set_setting("on_top", not ctl.s["on_top"]))
+        self.last_page = 0
+        top.addWidget(self.back)
         top.addWidget(self.nav, 1)
+        top.addStretch()  # takes the nav's place in simple mode
         top.addWidget(self.gear)
         top.addWidget(self.pin)
         v.addLayout(top)
@@ -68,8 +74,21 @@ class MainWindow(QWidget):
             QShortcut(QKeySequence(keys), self, fn)
 
     def go(self, i):
+        if not self.ctl.advanced and i in (1, 2, 3):  # those tabs only exist in advanced mode
+            return
         self.nav.set_index(i if i < 4 else -1)
         self.show_page(i)
+
+    def apply_mode(self, advanced):
+        self.nav.setVisible(advanced)
+        self.timer_page.apply_mode(advanced)
+        self.settings_page.apply_mode(advanced)
+        self.setMinimumSize(*((380, 640) if advanced else (340, 540)))
+        if not advanced and self.stack.currentIndex() in (1, 2, 3):
+            self.go(0)
+        if not advanced and self.last_page in (1, 2, 3):
+            self.last_page = 0
+        self.back.setVisible(not advanced and self.stack.currentIndex() == 4)
 
     def _new_task(self):
         self.go(1)
@@ -79,8 +98,11 @@ class MainWindow(QWidget):
         if i == self.stack.currentIndex():
             return
         self.stack.setCurrentIndex(i)
+        if i != 4:
+            self.last_page = i
         self.gear.tint = "text" if i == 4 else None
         self.gear.update()
+        self.back.setVisible(not self.ctl.advanced and i == 4)
         page = self.pages[i]
         if hasattr(page, "refresh"):
             page.refresh()
@@ -171,6 +193,7 @@ class Controller(QObject):
         self.sounds = Sounds(os.path.join(APPDIR, "sounds"))
         self.sounds.on_ready = self.ambient_ready.emit
         self.timer = Timer(self.s, self.store)
+        self.timer.task_id = lambda: self.s["active_task"] if self.advanced else None
         if self.s["active_task"] is not None and not self.store.task(self.s["active_task"]):
             self.s["active_task"] = None
 
@@ -202,7 +225,9 @@ class Controller(QObject):
         self.theme_watch.start()
         QGuiApplication.styleHints().colorSchemeChanged.connect(lambda _: self._check_system_theme())
         self.sounds.prefetch([self.s["tone_focus_end"], self.s["tone_break_end"], self.s["ambient"]])
-        self.win.go(self.s["page"] if self.s["page"] in range(5) else 0)
+        self.win.apply_mode(self.advanced)
+        page = self.s["page"] if self.s["page"] in range(5) else 0
+        self.win.go(page if self.advanced or page in (0, 4) else 0)
         if start_hidden:
             self.minimize(initial=True)
         else:
@@ -210,8 +235,26 @@ class Controller(QObject):
         self.register_hotkeys()
         self.on_changed()
 
+    # -- mode -----------------------------------------------------------
+    @property
+    def advanced(self):
+        return self.s["mode"] == "advanced"
+
+    def apply_mode(self):
+        """Switch between simple and advanced. Saved settings aren't touched, so switching back restores everything."""
+        adv = self.advanced
+        self._task = None
+        if not adv:
+            self.tracker.close(time.time())
+            self.nudge.hide()
+        self.win.apply_mode(adv)
+        self.update_ambient()
+        self.on_changed()
+
     # -- data -----------------------------------------------------------
     def active_task(self):
+        if not self.advanced:
+            return None
         if self._task is None or self._task.get("id") != self.s["active_task"]:
             self._task = self.store.task(self.s["active_task"]) or {}
         return self._task or None
@@ -267,7 +310,7 @@ class Controller(QObject):
         mins, kind = t.duration // 60, "long break" if nxt == "long" else "break"
         if ended == "focus":
             pomos = next(iter(self.store.daily(1).values()))[1]
-            if pomos == s["goal"]:
+            if pomos == s["goal"] and self.advanced:
                 title, body = "Daily goal reached 🎉", f"That's {pomos} pomodoros today. Enjoy a {mins}-minute {kind}."
             else:
                 title, body = "Focus session done 🍅", f"Nice work{on}. Time for a {mins}-minute {kind}."
@@ -290,7 +333,8 @@ class Controller(QObject):
     # -- sound ----------------------------------------------------------
     def ambient_playing(self):
         t, name = self.timer, self.s["ambient"]
-        return name != "Off" and t.running and (t.phase == "focus" or self.s["ambient_in_breaks"])
+        return (self.advanced and name != "Off" and t.running
+                and (t.phase == "focus" or self.s["ambient_in_breaks"]))
 
     def update_ambient(self):
         if not self._previewing:
@@ -340,7 +384,9 @@ class Controller(QObject):
     def set_setting(self, key, value):
         self.s[key] = value
         self.s.save()
-        if key in ("theme", "accent"):
+        if key == "mode":
+            self.apply_mode()
+        elif key in ("theme", "accent"):
             self.apply_theme()
         elif key in ("focus", "short", "long"):
             self.timer.apply_settings()

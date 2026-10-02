@@ -8,6 +8,8 @@ from PySide6.QtCore import QObject, QTimer, Signal
 APPDIR = os.path.join(os.environ.get("APPDATA") or os.path.expanduser("~"), "Pomodoro")
 
 DEFAULTS = {
+    # "simple" = just the timer; "advanced" = tasks, Day, stats, sounds, focus guard...
+    "mode": "simple",
     # appearance
     "theme": "Match Windows", "accent": "Tomato",
     # timer
@@ -39,7 +41,10 @@ class Settings(dict):
         self.path = os.path.join(folder, "settings.json")
         try:
             with open(self.path, encoding="utf-8") as f:
-                self.update({k: v for k, v in json.load(f).items() if k in DEFAULTS})
+                saved = json.load(f)
+            self.update({k: v for k, v in saved.items() if k in DEFAULTS})
+            if "mode" not in saved:  # people already using the app keep everything they had
+                self["mode"] = "advanced"
         except Exception:
             self._migrate(os.path.join(folder, "config.json"))
 
@@ -84,6 +89,7 @@ class Timer(QObject):
         self.banked = 0.0     # seconds run before the current stretch
         self.run_from = None  # when the current stretch started
         self.distractions = 0
+        self.task_id = lambda: self.s.get("active_task")  # which task a finished session counts toward
         self._t = QTimer(self)
         self._t.setInterval(200)
         self._t.timeout.connect(self._tick)
@@ -191,7 +197,7 @@ class Timer(QObject):
 
     def _log(self, end, completed):
         self.store.add_session(self.started or end - self.banked, end, self.duration, int(self.banked),
-                               completed, self.s.get("active_task"), self.distractions)
+                               completed, self.task_id(), self.distractions)
         self.logged.emit()
 
     def _tick(self):

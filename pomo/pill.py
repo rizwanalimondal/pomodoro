@@ -272,8 +272,9 @@ class Flyout(QWidget):
     def refresh(self):
         t = self.ctl.timer
         task = self.ctl.active_task()
-        self.title.setText(task["title"] if task else "No task selected")
-        bits = [phase_name(t.phase), f"{clock_text(t.remaining)} left"]
+        simple = self.ctl.s["mode"] != "advanced"
+        self.title.setText(task["title"] if task else phase_name(t.phase) if simple else "No task selected")
+        bits = ([] if simple else [phase_name(t.phase)]) + [f"{clock_text(t.remaining)} left"]
         if t.running:
             bits.append(f"ends {hhmm(t.end)}")
         elif not t.fresh:

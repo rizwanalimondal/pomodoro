@@ -49,9 +49,15 @@ class PhaseLabel(Button):
         self.setFixedHeight(28)
         self.setToolTip("Switch phase")
 
+    @staticmethod
+    def _font():
+        f = font(8.5, 600)
+        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
+        return f
+
     def set(self, text, color):
         self.text_, self.color = text.upper(), QColor(color)
-        self.setFixedWidth(QFontMetrics(font(8.5, 600)).horizontalAdvance(self.text_) + 58)
+        self.setFixedWidth(QFontMetrics(self._font()).horizontalAdvance(self.text_) + 58)
         self.update()
 
     def paintEvent(self, _e):
@@ -62,9 +68,7 @@ class PhaseLabel(Button):
         p.drawRoundedRect(r, r.height() / 2, r.height() / 2)
         p.setBrush(self.color)
         p.drawEllipse(QRectF(r.x() + 13, r.center().y() - 3.5, 7, 7))
-        f = font(8.5, 600)
-        f.setLetterSpacing(QFont.SpacingType.AbsoluteSpacing, 1.2)
-        p.setFont(f)
+        p.setFont(self._font())
         p.setPen(self.color)
         p.drawText(r.adjusted(27, 0, -20, 0), Qt.AlignVCenter | Qt.AlignLeft, self.text_)
         p.setFont(icon_font(8))
@@ -125,15 +129,19 @@ class TimerPage(QWidget):
         self.ring.setToolTip("Click to start or pause")
         self.ring.clicked.connect(ctl.timer.toggle)
         v.addWidget(self.ring, 1)
+        v.addSpacing(10)  # keeps the ring clear of the cycle dots when the window is small
 
         self.dots = Dots()
         v.addWidget(self.dots)
         v.addSpacing(14)
 
+        self.task_box = QWidget()  # task picker (advanced mode)
+        tb = QVBoxLayout(self.task_box)
+        tb.setContentsMargins(0, 0, 0, 14)
         self.task = Chip("No task selected", G.TASKS, max_width=320)
         self.task.clicked.connect(self._task_menu)
-        v.addWidget(self.task, 0, Qt.AlignHCenter)
-        v.addSpacing(14)
+        tb.addWidget(self.task, 0, Qt.AlignHCenter)
+        v.addWidget(self.task_box)
 
         row = QHBoxLayout()
         row.setSpacing(22)
@@ -150,7 +158,9 @@ class TimerPage(QWidget):
         v.addLayout(row)
         v.addSpacing(12)
 
-        row2 = QHBoxLayout()
+        self.extras = QWidget()  # +5 min and background sound (advanced mode)
+        row2 = QHBoxLayout(self.extras)
+        row2.setContentsMargins(0, 0, 0, 0)
         row2.setSpacing(8)
         row2.addStretch()
         self.plus = Chip("+5 min", G.ADD)
@@ -162,11 +172,15 @@ class TimerPage(QWidget):
         row2.addWidget(self.plus)
         row2.addWidget(self.amb)
         row2.addStretch()
-        v.addLayout(row2)
+        v.addWidget(self.extras)
         v.addSpacing(16)
 
         self.today = TodayBar()
         v.addWidget(self.today)
+
+    def apply_mode(self, advanced):
+        for w in (self.task_box, self.extras, self.today):
+            w.setVisible(advanced)
 
     # -- updates --------------------------------------------------------
     def refresh(self):
@@ -719,8 +733,12 @@ class SettingsPage(QWidget):
         self.v.addWidget(label("Settings", "h1"))
         s = ctl.s
         tones = list(TONES)
+        self.advanced_only = []
 
         c = self._section("Appearance")
+        self.mode = Segmented(["Simple", "Advanced"])
+        self.mode.changed.connect(lambda i: ctl.set_setting("mode", ("simple", "advanced")[i]))
+        self._row(c, "Mode", "Advanced adds tasks, Day, stats, sounds and more", self.mode)
         self.theme = Dropdown(MODES, s["theme"], 150)
         self.theme.changed.connect(lambda v: ctl.set_setting("theme", v))
         self.theme_sub = self._row(c, "Theme", " ", self.theme)
@@ -734,7 +752,8 @@ class SettingsPage(QWidget):
         self._row(c, "Long break", None, self._stepper("long", 1, 90, " min"))
         self._row(c, "Long break after", "Focus sessions before a long break",
                   self._stepper("long_every", 2, 8, "", width=40))
-        self._row(c, "Daily goal", "Pomodoros you want to finish each day", self._stepper("goal", 1, 24, " 🍅", width=50))
+        self._row(c, "Daily goal", "Pomodoros you want to finish each day", self._stepper("goal", 1, 24, " 🍅", width=50),
+                  advanced=True)
         self._row(c, "Auto-start breaks", None, self._toggle("auto_breaks"))
         self._row(c, "Auto-start focus", "After a break, start the next session on its own", self._toggle("auto_focus"))
 
@@ -745,9 +764,9 @@ class SettingsPage(QWidget):
         amb = Dropdown(["Off"] + list(AMBIENT), s["ambient"], 150)
         amb.changed.connect(lambda v: ctl.set_setting("ambient", v))
         self.amb_dropdown = amb
-        self._row(c, "Background sound", "Plays while you focus", amb)
-        self._row(c, "Background volume", None, self._slider("ambient_volume"))
-        self._row(c, "Keep playing during breaks", None, self._toggle("ambient_in_breaks"))
+        self._row(c, "Background sound", "Plays while you focus", amb, advanced=True)
+        self._row(c, "Background volume", None, self._slider("ambient_volume"), advanced=True)
+        self._row(c, "Keep playing during breaks", None, self._toggle("ambient_in_breaks"), advanced=True)
 
         c = self._section("Notifications & window")
         self._row(c, "Windows notification", "When a focus session or break ends", self._toggle("notify"))
@@ -756,10 +775,10 @@ class SettingsPage(QWidget):
         self._row(c, "Tray icon", "A live countdown icon by the clock", self._toggle("tray"))
         self._row(c, "Always on top", None, self._toggle("on_top"))
         self._row(c, "Close button keeps it running", "Closing shrinks it to the taskbar instead of quitting",
-                  self._toggle("close_to_pill"))
+                  self._toggle("close_to_pill"), advanced=True)
         self._row(c, "Start with Windows", "Opens quietly as the taskbar pill", self._toggle("autostart"))
 
-        c = self._section("Global hotkeys")
+        c = self._section("Global hotkeys", advanced=True)
         self._row(c, "Enable", "Work from any app, even when this window is hidden", self._toggle("hotkeys"))
         self._row(c, "Start / pause", None, self._hotkey("hk_toggle"))
         self._row(c, "Skip", None, self._hotkey("hk_skip"))
@@ -767,7 +786,7 @@ class SettingsPage(QWidget):
         self.hk_status = label("", "faint", wrap=True)
         c.layout().addWidget(self.hk_status)
 
-        c = self._section("Focus guard")
+        c = self._section("Focus guard", advanced=True)
         c.layout().addWidget(label("During focus, if a distracting app or site stays in front, you get a gentle "
                                    "nudge. Nothing is blocked or changed on your PC.", "faint", wrap=True))
         self._row(c, "Enable", None, self._toggle("guard"))
@@ -777,7 +796,7 @@ class SettingsPage(QWidget):
         c.layout().addWidget(label("Sites  (matched against the browser's tab title)", "muted"))
         c.layout().addWidget(self._lines("guard_sites"))
 
-        c = self._section("Time tracking")
+        c = self._section("Time tracking", advanced=True)
         c.layout().addWidget(label("Records which app, site and window is in front, so the Day tab can show where your "
                                    "time went. Private/incognito windows are never recorded by title. Everything stays "
                                    "on this PC.", "faint", wrap=True))
@@ -798,7 +817,7 @@ class SettingsPage(QWidget):
         row.addStretch()
         c.layout().addLayout(row)
 
-        c = self._section("Data")
+        c = self._section("Data", advanced=True)
         row = QHBoxLayout()
         b = QPushButton("Open data folder")
         b.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(APPDIR)))
@@ -809,24 +828,33 @@ class SettingsPage(QWidget):
         row.addWidget(r)
         row.addStretch()
         c.layout().addLayout(row)
-        self.v.addWidget(label("Pomodoro  ·  stats live in a local database, nothing leaves your PC", "faint"))
+        self.v.addWidget(label("Pomodoro  ·  everything stays on your PC", "faint"))
         self.v.addStretch()
         self.show_hotkey_status()
         self.sync()
+        self.apply_mode(s["mode"] == "advanced")
 
     # -- builders -------------------------------------------------------
-    def _section(self, title):
-        self.v.addSpacing(8)
-        self.v.addWidget(label(title.upper(), "h2"))
+    def _section(self, title, advanced=False):
+        box = QWidget()
+        outer = QVBoxLayout(box)
+        outer.setContentsMargins(0, 8, 0, 0)
+        outer.setSpacing(8)
+        outer.addWidget(label(title.upper(), "h2"))
         card = Card()
         lay = QVBoxLayout(card)
         lay.setContentsMargins(16, 10, 12, 12)
         lay.setSpacing(6)
-        self.v.addWidget(card)
+        outer.addWidget(card)
+        self.v.addWidget(box)
+        if advanced:
+            self.advanced_only.append(box)
         return card
 
-    def _row(self, card, title, sub, control):
-        row = QHBoxLayout()
+    def _row(self, card, title, sub, control, advanced=False):
+        box = QWidget()
+        row = QHBoxLayout(box)
+        row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(12)
         text = QVBoxLayout()
         text.setSpacing(0)
@@ -837,8 +865,15 @@ class SettingsPage(QWidget):
             text.addWidget(sub_label)
         row.addLayout(text, 1)
         row.addWidget(control, 0, Qt.AlignVCenter | Qt.AlignRight)
-        card.layout().addLayout(row)
+        card.layout().addWidget(box)
+        if advanced:
+            self.advanced_only.append(box)
         return sub_label
+
+    def apply_mode(self, advanced):
+        for w in self.advanced_only:
+            w.setVisible(advanced)
+        self.mode.select(1 if advanced else 0)
 
     def _stepper(self, key, lo, hi, suffix, width=64):
         st = Stepper(self.ctl.s[key], lo, hi, suffix, width)
