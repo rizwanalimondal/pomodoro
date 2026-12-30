@@ -31,7 +31,7 @@ DEFAULTS = {
     "track": True, "track_idle": 3, "track_days": 90, "track_categories": {},
     "track_exclude": ["KeePass", "KeePassXC", "1Password", "Bitwarden"],
     # remembered
-    "win_geo": None, "pill_off": None, "page": 0, "active_task": None, "state": None,
+    "win_geo": None, "pill_gap": None, "page": 0, "active_task": None, "state": None,
 }
 
 
@@ -55,7 +55,7 @@ class Settings(dict):
                 c = json.load(f)
         except Exception:
             return
-        for src, dst in (("work", "focus"), ("break", "short"), ("pill_off", "pill_off"), ("top", "on_top")):
+        for src, dst in (("work", "focus"), ("break", "short"), ("top", "on_top")):
             if c.get(src) is not None:
                 self[dst] = c[src]
         if c.get("tone") in ("Chime", "Bell", "Ding-dong", "Digital", "Alarm", "Windows", "Silent"):

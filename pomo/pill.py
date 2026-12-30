@@ -32,6 +32,7 @@ class Pill(QWidget):
         self.hover = self.alerting = self.dragging = False
         self.press = None
         self.taskbar = None
+        self.edge = 0  # physical x where the tray (and any widgets docked beside it) begins
         self.light = win32.light_taskbar()
         self._n = 0
         self.click_timer = QTimer(self, singleShot=True, interval=250)
@@ -43,11 +44,15 @@ class Pill(QWidget):
         self.hover_timer = QTimer(self, singleShot=True, interval=450)
         self.hover_timer.timeout.connect(self._show_flyout)
         self.flyout = Flyout(ctl, self)
+        self.buttons = win32.TaskbarButtons()
+        self.stacking = win32.StackingWatch(self._stay_above)
 
     # -- mode -----------------------------------------------------------
     def start(self):
         self.active = True
         self.light = win32.light_taskbar()
+        self.buttons.start()
+        self.stacking.start()
         self.place()
         self.show()
         self.maint.start()
@@ -57,6 +62,8 @@ class Pill(QWidget):
         self.active = False
         self._clear_alert()
         self.maint.stop()
+        self.stacking.stop()
+        self.buttons.stop()
         self.flyout.hide()
         self.hide()
 
@@ -94,16 +101,20 @@ class Pill(QWidget):
         dpr = self._dpr()
         info = win32.taskbar_info()
         if info:
-            (l, t, r, b), edge = info
+            (l, t, r, b), edge, widgets = info
         else:  # no taskbar found: sit in the bottom-right corner
             g = QGuiApplication.primaryScreen().geometry()
             l, r, b = 0, int(g.right() * dpr), int(g.bottom() * dpr)
-            t, edge = b - int(48 * dpr), r - int(300 * dpr)
-        self.taskbar = (l, t, r, b)
+            t, edge, widgets = b - int(48 * dpr), r - int(300 * dpr), []
+        self.taskbar, self.edge = (l, t, r, b), edge
         w, h = self._content_width(), int(max(28, (b - t) / dpr - 8))
-        off = self.ctl.s["pill_off"]
-        right = r - off if off is not None else edge - 8 * dpr
-        x = max(l, min(right - w * dpr, r - w * dpr))
+        # Measured from the tray and its widgets, not the screen edge: they move whenever the tray resizes.
+        gap = self.ctl.s["pill_gap"]
+        right = edge - (gap if gap is not None else 8 * dpr)
+        x = max(l, right - w * dpr)
+        # Never cover an icon or another app's widget: take the closest gap that fits.
+        spot = win32.nearest_free(x, w * dpr, l, edge, self.buttons.spans + widgets)
+        x = x if spot is None else spot
         self.setFixedSize(w, h)
         self.move(int(x / dpr), int((t + ((b - t) - h * dpr) / 2) / dpr))
 
@@ -124,6 +135,11 @@ class Pill(QWidget):
         if not self.dragging:
             self.place()
         win32.set_topmost(int(self.winId()))
+
+    def _stay_above(self):
+        """Clicking the taskbar raises it over the pill; come straight back up instead of blinking out."""
+        if self.active and self.isVisible() and win32.behind_taskbar(int(self.winId())):
+            win32.set_topmost(int(self.winId()))
 
     # -- painting -------------------------------------------------------
     def paintEvent(self, _e):
@@ -169,6 +185,7 @@ class Pill(QWidget):
     def mousePressEvent(self, e):
         if e.button() == Qt.LeftButton:
             self.press = (e.globalPosition().x(), self.x())
+            self.buttons.refresh()  # know where the icons are by the time a drag is dropped
             self.dragging = False
 
     def mouseMoveEvent(self, e):
@@ -188,7 +205,9 @@ class Pill(QWidget):
         self.press = None
         if self.dragging:
             self.dragging = False
-            self.ctl.s["pill_off"] = int(self.taskbar[2] - (self.x() + self.width()) * self._dpr())
+            for _ in range(2):  # dropped on an icon, a widget or the tray: slide beside it, and remember that spot
+                self.ctl.s["pill_gap"] = max(0, int(self.edge - (self.x() + self.width()) * self._dpr()))
+                self.place()
             self.ctl.s.save()
             return
         self._clear_alert()
@@ -219,7 +238,7 @@ class Pill(QWidget):
             self.flyout.show_for(self)
 
     def reset_position(self):
-        self.ctl.s["pill_off"] = None
+        self.ctl.s["pill_gap"] = None
         self.ctl.s.save()
         self.place()
 
